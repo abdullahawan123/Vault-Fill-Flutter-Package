@@ -1,0 +1,45 @@
+name: vault_fill
+description: "A Chrome-style floating credential dropdown for Flutter, with encrypted local storage, biometric unlock and one-call save and autofill APIs."
+version: 0.1.0
+repository: https://github.com/abdullahawan123/Vault-Fill-Flutter-Package
+issue_tracker: https://github.com/abdullahawan123/Vault-Fill-Flutter-Package/issues
+topics:
+  - autofill
+  - password-manager
+  - login
+  - biometrics
+  - security
+
+screenshots:
+  - description: Filling in a saved login, then saving a new one.
+    path: screenshots/demo.gif
+  - description: Saved logins in the dark floating card.
+    path: screenshots/dropdown_dark.png
+  - description: Saved logins in the light floating card.
+    path: screenshots/dropdown_light.png
+  - description: Saved logins in a bottom sheet.
+    path: screenshots/bottom_sheet.png
+  - description: The question shown after a new login.
+    path: screenshots/save_prompt.png
+  - description: The built-in password manager.
+    path: screenshots/manager.png
+
+platforms:
+  android:
+  ios:
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  local_auth: ^3.0.2
+  material_ui: ^1.12.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0

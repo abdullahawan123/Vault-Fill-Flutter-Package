@@ -1,0 +1,15 @@
+# Files that package users do not need.
+PUBLISHING.md
+/pubspec.lock
+.idea/
+*.iml
+.dart_tool/
+build/
+doc/api/
+local.properties
+.gradle/
+Pods/
+example/linux/
+example/macos/
+example/web/
+example/windows/

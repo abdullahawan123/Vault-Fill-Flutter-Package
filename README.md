@@ -1,0 +1,308 @@
+# vault_fill
+
+Add a Chrome-style saved-login list to your Android or iOS login screen. Your
+user taps the email field, picks an account, and both fields are filled in.
+
+![Filling in a saved login, then saving a new one](screenshots/demo.gif)
+
+| Floating card | Bottom sheet | Save prompt | Password manager |
+| --- | --- | --- | --- |
+| ![Floating card](screenshots/dropdown_dark.png) | ![Bottom sheet](screenshots/bottom_sheet.png) | ![Save prompt](screenshots/save_prompt.png) | ![Password manager](screenshots/manager.png) |
+
+- Floating card or bottom sheet, in dark or light colors
+- Encrypted storage, or your own storage
+- Optional face, fingerprint or device PIN check
+- "Save password?" prompt and built-in password manager
+
+**Contents:** [How it works](#how-it-works) · [Install](#install) ·
+[Quick start](#quick-start) · [Phone setup](#phone-setup) ·
+[Common tasks](#common-tasks) · [Options](#options) ·
+[Security limits](#security-limits) · [Problems and fixes](#problems-and-fixes)
+
+## How it works
+
+**The first time, the login is saved:**
+
+```text
+User types email and password
+            |
+Your app checks them with your server
+            |
+You call VaultFill.promptToSave(...)
+            |
+   "Save password?" appears
+      |              |
+     Save          Never
+      |              |
+ Login is        This domain is
+ encrypted       not asked again
+ on the phone
+```
+
+**The next time, the login is filled in:**
+
+```text
+User taps the email field
+            |
+Saved logins appear, and typing filters them
+            |
+User picks one
+            |
+Biometric check (only if you turned it on)
+            |
+Both fields are filled in
+            |
+Your onAutofillComplete runs
+```
+
+There are three parts to remember:
+
+| Part | Its job |
+| --- | --- |
+| `VaultFill` | Opens the vault and saves logins |
+| `VaultFillGroup` | Links the email field to the password field |
+| `VaultFillField` | Wraps one text field and shows the list |
+
+Logins stay on the phone. This package does not send them anywhere.
+
+## Install
+
+```sh
+flutter pub add vault_fill
+```
+
+You need Flutter 3.50 or newer. The package uses `material_ui`, so your app
+should import `package:material_ui/material_ui.dart`.
+
+## Quick start
+
+1. Set up the vault:
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await VaultFill.initialize();
+  runApp(const MyApp());
+}
+```
+
+2. Wrap your form and fields:
+
+```dart
+VaultFillGroup(
+  domain: 'example.com',
+  usernameController: email,
+  passwordController: password,
+  onAutofillComplete: (login) => signIn(),
+  child: Column(
+    children: [
+      VaultFillField(child: TextFormField(controller: email)),
+      VaultFillField(
+        type: VaultFieldType.password,
+        child: TextFormField(controller: password, obscureText: true),
+      ),
+    ],
+  ),
+)
+```
+
+3. Offer to save after a successful login:
+
+```dart
+await VaultFill.promptToSave(
+  context,
+  domain: 'example.com',
+  username: email.text,
+  password: password.text,
+);
+```
+
+If a login with the same domain and username exists, it is updated. Letter case
+does not matter.
+
+See the [full example](example/example.md), ready to copy and run.
+
+## Phone setup
+
+### Android
+
+Use `minSdk` 24 or newer. In `android/app/src/main/AndroidManifest.xml`, turn
+off backup, because backed-up encrypted data cannot be read on another phone:
+
+```xml
+<application android:allowBackup="false">
+```
+
+Only if you use the biometric check, also do these three things:
+
+1. Add this line above `<application>` in `AndroidManifest.xml`:
+
+```xml
+<uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+```
+
+2. Change `MainActivity.kt`, keeping your own `package` line at the top:
+
+```kotlin
+import io.flutter.embedding.android.FlutterFragmentActivity
+
+class MainActivity : FlutterFragmentActivity()
+```
+
+3. For Android 8 and older, change the `LaunchTheme` line in
+   `res/values/styles.xml` and `res/values-night/styles.xml`:
+
+```xml
+<style name="LaunchTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+```
+
+### iOS
+
+If you use the biometric check, add this to `ios/Runner/Info.plist`:
+
+```xml
+<key>NSFaceIDUsageDescription</key>
+<string>Verify it's you before a saved password is used.</string>
+```
+
+If saved logins do not stay saved, open the app in Xcode and add **Keychain
+Sharing** under **Signing & Capabilities**.
+
+## Common tasks
+
+Turn on the biometric check:
+
+```dart
+await VaultFill.initialize(
+  security: const VaultSecurityConfig.biometricProtected(),
+);
+```
+
+Use a bottom sheet on phones and a floating card on tablets:
+
+```dart
+VaultFillGroup(
+  displayMode: VaultDisplayMode.adaptive,
+  // ...your other settings
+)
+```
+
+Follow the phone's light or dark setting:
+
+```dart
+VaultFillGroup(
+  themeMode: VaultThemeMode.system,
+  // ...your other settings
+)
+```
+
+Save without asking:
+
+```dart
+await VaultFill.save(
+  domain: 'example.com',
+  username: email.text,
+  password: password.text,
+);
+```
+
+Open the password manager:
+
+```dart
+await VaultFill.showManager(context);
+```
+
+Delete everything, for example when the user deletes their account:
+
+```dart
+await VaultFill.controller.clear();
+```
+
+## Options
+
+### Storage: `VaultSecurityConfig`
+
+| Choice | What it does |
+| --- | --- |
+| `.encrypted()` (default) | Uses encrypted device storage. |
+| `.biometricProtected()` | Also checks the user before filling or showing a password. |
+| `.custom(adapter: ...)` | Uses your own `VaultStorageAdapter`. |
+
+```dart
+await VaultFill.initialize(
+  security: const VaultSecurityConfig.biometricProtected(
+    authenticator: LocalVaultAuthenticator(biometricOnly: true),
+  ),
+);
+```
+
+### Form: `VaultFillGroup`
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `displayMode` | `overlay` | `overlay`, `bottomSheet` or `adaptive` |
+| `compactBreakpoint` | `600` | Below this width, `adaptive` uses a bottom sheet |
+| `themeMode` | `dark` | `dark`, `light` or `system` |
+| `style` | Chrome look | See the next table |
+| `controller` | `VaultFill.controller` | The vault to use |
+| `onAutofillComplete` | none | Called after both fields are filled |
+| `onAuthenticationFailed` | none | Called when the user check does not pass |
+| `onError` | reported to Flutter | Called when storage fails |
+| `onManagePasswords` | built-in manager | Replaces the password manager |
+
+### Look: `VaultDropdownStyle`
+
+| Setting | Default |
+| --- | --- |
+| `palette` | Chosen by `themeMode` |
+| `borderRadius` | `12` |
+| `elevation` | `8` |
+| `maxVisibleItems` | `4` |
+| `itemHeight` | `72` |
+| `width` | Same as the field |
+| `gap` | `4` |
+| `showCaret` | `true` |
+| `showManageFooter` | `true` |
+| `manageLabel` | `Manage passwords...` |
+| `usernameStyle`, `domainStyle`, `passwordStyle` | Chrome look |
+| `itemBuilder` | Built-in row |
+| `openDuration` | 180 milliseconds |
+
+### Save prompt: `VaultSavePrompt`
+
+| Choice | What it does |
+| --- | --- |
+| `banner` (default) | Card at the top of the screen |
+| `bottomSheet` | Sheet at the bottom |
+| `dialog` | Dialog in the middle |
+| `silent` | Saves without asking, even after "Never" |
+
+Users can undo "Never" in the password manager.
+
+## Security limits
+
+- The biometric check is done by the app. It does not add a second layer of
+  encryption, so a person who fully controls the device may get around it.
+- On iOS, Keychain data can remain after the app is deleted. Call
+  `VaultFill.controller.clear()` on first launch if you do not want that.
+- Filled passwords are plain text in your `TextEditingController`.
+
+## Problems and fixes
+
+| Problem | Fix |
+| --- | --- |
+| The list does not appear | Save a login first. Use the same `domain` when saving and filling. |
+| "No VaultFillGroup found" | Put `VaultFillGroup` above every `VaultFillField`. |
+| Fields stay empty in biometric mode | Set up a screen lock on the phone, and check the phone setup above. Use `onAuthenticationFailed` to see why. |
+| The save prompt does not appear | The login is already saved, or the user chose "Never". Undo "Never" in the password manager. |
+| The phone shows its own popup too | Set `autofillHints: null` on your text fields. |
+
+## Example
+
+The `example` folder has two apps:
+
+```sh
+cd example
+flutter run -t lib/simple_example.dart   # smallest example
+flutter run                              # demo with all options
+```

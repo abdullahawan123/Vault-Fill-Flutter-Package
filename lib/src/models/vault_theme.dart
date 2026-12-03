@@ -1,0 +1,192 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'vault_credential.dart';
+
+/// Which color theme to use.
+enum VaultThemeMode {
+  /// Chrome's dark colors.
+  dark,
+
+  /// Chrome's light colors.
+  light,
+
+  /// Follows the device's light or dark setting.
+  system,
+}
+
+/// Builds a custom dropdown row. Call [onSelected] when the row is chosen.
+///
+/// The [credential] given to this builder has an empty password.
+typedef VaultItemBuilder = Widget Function(
+  BuildContext context,
+  VaultCredential credential,
+  bool highlighted,
+  VoidCallback onSelected,
+);
+
+/// The colors used by every vault_fill widget.
+@immutable
+class VaultPalette {
+  /// Creates a palette.
+  const VaultPalette({
+    required this.brightness,
+    required this.surface,
+    required this.onSurface,
+    required this.muted,
+    required this.divider,
+    required this.highlight,
+    required this.iconBackground,
+    required this.accent,
+    required this.onAccent,
+  });
+
+  /// Chrome's dark colors.
+  static const VaultPalette dark = VaultPalette(
+    brightness: Brightness.dark,
+    surface: Color(0xFF202124),
+    onSurface: Color(0xFFE8EAED),
+    muted: Color(0xFF9AA0A6),
+    divider: Color(0xFF3C4043),
+    highlight: Color(0xFF35363A),
+    iconBackground: Color(0xFF3C4043),
+    accent: Color(0xFF8AB4F8),
+    onAccent: Color(0xFF202124),
+  );
+
+  /// Chrome's light colors.
+  static const VaultPalette light = VaultPalette(
+    brightness: Brightness.light,
+    surface: Color(0xFFFFFFFF),
+    onSurface: Color(0xFF202124),
+    muted: Color(0xFF5F6368),
+    divider: Color(0xFFDADCE0),
+    highlight: Color(0xFFF1F3F4),
+    iconBackground: Color(0xFFE8EAED),
+    accent: Color(0xFF1A73E8),
+    onAccent: Color(0xFFFFFFFF),
+  );
+
+  /// Picks the palette for [mode].
+  static VaultPalette resolve(BuildContext context, VaultThemeMode mode) =>
+      switch (mode) {
+        VaultThemeMode.dark => dark,
+        VaultThemeMode.light => light,
+        VaultThemeMode.system =>
+          MediaQuery.platformBrightnessOf(context) == Brightness.dark
+              ? dark
+              : light,
+      };
+
+  /// Whether this is a light or a dark palette.
+  final Brightness brightness;
+
+  /// The background color.
+  final Color surface;
+
+  /// The main text color.
+  final Color onSurface;
+
+  /// The color of less important text and icons.
+  final Color muted;
+
+  /// The color of borders and dividing lines.
+  final Color divider;
+
+  /// The background of the row picked with the arrow keys.
+  final Color highlight;
+
+  /// The background of the round globe icon.
+  final Color iconBackground;
+
+  /// The color of buttons.
+  final Color accent;
+
+  /// The color of text on top of [accent].
+  final Color onAccent;
+
+  /// Returns a Material theme that matches this palette.
+  ThemeData toThemeData() => ThemeData(
+    brightness: brightness,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: accent,
+      brightness: brightness,
+      primary: accent,
+      onPrimary: onAccent,
+      surface: surface,
+      onSurface: onSurface,
+    ),
+  );
+}
+
+/// Adjusts the look of the dropdown.
+@immutable
+class VaultDropdownStyle {
+  /// Creates a style. Every setting has a Chrome-like default.
+  const VaultDropdownStyle({
+    this.palette,
+    this.borderRadius = 12,
+    this.elevation = 8,
+    this.maxVisibleItems = 4,
+    this.itemHeight = 72,
+    this.width,
+    this.gap = 4,
+    this.showCaret = true,
+    this.showManageFooter = true,
+    this.manageLabel = 'Manage passwords...',
+    this.usernameStyle,
+    this.domainStyle,
+    this.passwordStyle,
+    this.itemBuilder,
+    this.openDuration = const Duration(milliseconds: 180),
+  }) : assert(borderRadius >= 0),
+       assert(elevation >= 0),
+       assert(maxVisibleItems > 0),
+       assert(itemHeight > 0);
+
+  /// Custom colors. When null, the theme mode decides.
+  final VaultPalette? palette;
+
+  /// How round the card's corners are.
+  final double borderRadius;
+
+  /// How strong the card's shadow is.
+  final double elevation;
+
+  /// How many rows are visible before the list scrolls.
+  final int maxVisibleItems;
+
+  /// The height of one row. It grows with the user's text size.
+  final double itemHeight;
+
+  /// The card's width. When null, it matches the text field.
+  final double? width;
+
+  /// The space between the text field and the card.
+  final double gap;
+
+  /// Whether to draw the small arrow pointing at the text field.
+  final bool showCaret;
+
+  /// Whether to show the "Manage passwords..." row.
+  final bool showManageFooter;
+
+  /// The text of the "Manage passwords..." row.
+  final String manageLabel;
+
+  /// Changes to the username's text style.
+  final TextStyle? usernameStyle;
+
+  /// Changes to the domain's text style.
+  final TextStyle? domainStyle;
+
+  /// Changes to the masked password's text style.
+  final TextStyle? passwordStyle;
+
+  /// How long the opening animation takes.
+  ///
+  /// The animation is skipped when the user has turned animations off.
+  final Duration openDuration;
+
+  /// Replaces the default row.
+  final VaultItemBuilder? itemBuilder;
+}
