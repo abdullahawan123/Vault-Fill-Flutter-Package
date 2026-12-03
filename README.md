@@ -5,17 +5,14 @@ user taps the email field, picks an account, and both fields are filled in.
 
 ![Filling in a saved login, then saving a new one](screenshots/demo.gif)
 
-| Floating card | Bottom sheet | Save prompt | Password manager |
-| --- | --- | --- | --- |
-| ![Floating card](screenshots/dropdown_dark.png) | ![Bottom sheet](screenshots/bottom_sheet.png) | ![Save prompt](screenshots/save_prompt.png) | ![Password manager](screenshots/manager.png) |
-
 - Floating card or bottom sheet, in dark or light colors
 - Encrypted storage, or your own storage
 - Optional face, fingerprint or device PIN check
 - "Save password?" prompt and built-in password manager
 
 **Contents:** [How it works](#how-it-works) · [Install](#install) ·
-[Quick start](#quick-start) · [Phone setup](#phone-setup) ·
+[Quick start](#quick-start) ·
+[Screens and code](#screens-and-code) · [Phone setup](#phone-setup) ·
 [Common tasks](#common-tasks) · [Options](#options) ·
 [Security limits](#security-limits) · [Problems and fixes](#problems-and-fixes)
 
@@ -122,6 +119,107 @@ does not matter.
 
 See the [full example](example/example.md), ready to copy and run.
 
+## Screens and code
+
+In these examples, `email` and `password` are your own
+`TextEditingController`s, and `loginForm` is your own form with each field
+wrapped in a `VaultFillField`, as in the quick start.
+
+### Floating card
+
+Saved logins appear under the field. This is the default.
+
+<img src="https://raw.githubusercontent.com/abdullahawan123/Vault-Fill-Flutter-Package/main/screenshots/dropdown_dark.png" width="280" alt="Saved logins in a dark floating card">
+
+```dart
+VaultFillGroup(
+  domain: 'example.com',
+  usernameController: email,
+  passwordController: password,
+  child: loginForm,
+)
+```
+
+### Light theme
+
+Use `VaultThemeMode.system` to follow the phone's setting instead.
+
+<img src="https://raw.githubusercontent.com/abdullahawan123/Vault-Fill-Flutter-Package/main/screenshots/dropdown_light.png" width="280" alt="Saved logins in a light floating card">
+
+```dart
+VaultFillGroup(
+  domain: 'example.com',
+  usernameController: email,
+  passwordController: password,
+  themeMode: VaultThemeMode.light,
+  child: loginForm,
+)
+```
+
+### Bottom sheet
+
+Use `VaultDisplayMode.adaptive` to show the sheet only on narrow screens.
+
+<img src="https://raw.githubusercontent.com/abdullahawan123/Vault-Fill-Flutter-Package/main/screenshots/bottom_sheet.png" width="280" alt="Saved logins in a bottom sheet">
+
+```dart
+VaultFillGroup(
+  domain: 'example.com',
+  usernameController: email,
+  passwordController: password,
+  displayMode: VaultDisplayMode.bottomSheet,
+  child: loginForm,
+)
+```
+
+### Save prompt
+
+Call this after your server accepts the login.
+
+<img src="https://raw.githubusercontent.com/abdullahawan123/Vault-Fill-Flutter-Package/main/screenshots/save_prompt.png" width="280" alt="The save password question">
+
+```dart
+final result = await VaultFill.promptToSave(
+  context,
+  domain: 'example.com',
+  username: email.text,
+  password: password.text,
+  prompt: VaultSavePrompt.banner, // or bottomSheet, dialog, silent
+);
+
+if (result == VaultSaveResult.saved) {
+  // The login was saved or updated.
+}
+```
+
+### Password manager
+
+Users can copy an email, show a password or delete a login.
+
+<img src="https://raw.githubusercontent.com/abdullahawan123/Vault-Fill-Flutter-Package/main/screenshots/manager.png" width="280" alt="The built-in password manager">
+
+```dart
+TextButton(
+  onPressed: () => VaultFill.showManager(context),
+  child: const Text('Manage passwords'),
+)
+```
+
+### Biometric check
+
+Ask for a face, fingerprint or device PIN before filling. Do the
+[phone setup](#phone-setup) first.
+
+```dart
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await VaultFill.initialize(
+    security: const VaultSecurityConfig.biometricProtected(),
+  );
+  runApp(const MyApp());
+}
+```
+
 ## Phone setup
 
 ### Android
@@ -170,14 +268,6 @@ Sharing** under **Signing & Capabilities**.
 
 ## Common tasks
 
-Turn on the biometric check:
-
-```dart
-await VaultFill.initialize(
-  security: const VaultSecurityConfig.biometricProtected(),
-);
-```
-
 Use a bottom sheet on phones and a floating card on tablets:
 
 ```dart
@@ -204,12 +294,6 @@ await VaultFill.save(
   username: email.text,
   password: password.text,
 );
-```
-
-Open the password manager:
-
-```dart
-await VaultFill.showManager(context);
 ```
 
 Delete everything, for example when the user deletes their account:
