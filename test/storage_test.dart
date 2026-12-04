@@ -197,6 +197,37 @@ void main() {
       expect(auth.calls, 0);
     });
 
+    test('forget deletes one login, matching like save does', () async {
+      final vault = VaultFillController(
+        storage: InMemoryVaultStorage([cred('ann@x.com'), cred('bob@x.com')]),
+      );
+      addTearDown(vault.dispose);
+      expect(
+        await vault.forget(
+          domain: 'https://www.example.com/login',
+          username: ' ANN@x.com ',
+        ),
+        isTrue,
+      );
+      expect(vault.credentials.single.username, 'bob@x.com');
+      expect(
+        await vault.forget(domain: 'example.com', username: 'ann@x.com'),
+        isFalse,
+      );
+    });
+
+    test('clear can keep "Never" choices', () async {
+      final storage = InMemoryVaultStorage([cred('a')]);
+      final vault = VaultFillController(storage: storage);
+      addTearDown(vault.dispose);
+      await vault.block('other.com');
+      await vault.clear(keepNeverChoices: true);
+      expect(await storage.readAll(), isEmpty);
+      expect(vault.blockedDomains, {'other.com'});
+      await vault.clear();
+      expect(vault.blockedDomains, isEmpty);
+    });
+
     test('can be disposed while loading', () async {
       final vault = VaultFillController(storage: InMemoryVaultStorage());
       final loading = vault.ensureLoaded();

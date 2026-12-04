@@ -13,7 +13,8 @@ user taps the email field, picks an account, and both fields are filled in.
 **Contents:** [How it works](#how-it-works) · [Install](#install) ·
 [Quick start](#quick-start) ·
 [Screens and code](#screens-and-code) · [Phone setup](#phone-setup) ·
-[Common tasks](#common-tasks) · [Options](#options) ·
+[Common tasks](#common-tasks) ·
+[Shared devices](#shared-devices) · [Options](#options) ·
 [Security limits](#security-limits) · [Problems and fixes](#problems-and-fixes)
 
 ## How it works
@@ -299,8 +300,72 @@ await VaultFill.save(
 Delete everything, for example when the user deletes their account:
 
 ```dart
-await VaultFill.controller.clear();
+await VaultFill.clear();
 ```
+
+## Several accounts
+
+Every login saved for the same `domain` appears in the list, most recently
+used first. The list narrows as the user types in the email field. Saving the
+same email again updates it instead of adding a second row.
+
+## When a password changes
+
+You don't need extra code. After the next successful sign-in, call
+`promptToSave` as usual. If the password is new, the prompt asks
+**Update password?** and replaces the old one.
+
+If your server rejects a filled-in password, you can delete that login so it
+isn't offered again:
+
+```dart
+await VaultFill.forget(domain: 'example.com', username: email.text);
+```
+
+Users can also delete logins themselves in the password manager.
+
+## Shared devices
+
+vault_fill works well on one device used by many people, such as a staff app
+on a store tablet. Logins stay inside your app, not in one person's Apple or
+Google account. They are stored in the iOS Keychain or in Android storage
+encrypted with the Android Keystore.
+
+When someone signs out, delete their login:
+
+```dart
+await VaultFill.forget(domain: 'example.com', username: currentUser.email);
+```
+
+At the end of a shift, delete every login but keep the "Never" choices:
+
+```dart
+await VaultFill.clear(keepNeverChoices: true);
+```
+
+To keep stores or teams apart, give each one its own vault:
+
+```dart
+await VaultFill.initialize(
+  security: const VaultSecurityConfig.encrypted(namespace: 'store-42'),
+);
+```
+
+The biometric check uses the device's own screen lock. It confirms that
+someone can unlock the device, not which staff member is using it.
+
+## The phone's own password manager
+
+vault_fill doesn't replace Apple Passwords or Google Password Manager, and it
+can't read them. Neither system lets apps read the saved passwords.
+
+You can offer both. Give your fields `autofillHints` and wrap them in an
+`AutofillGroup`, and the phone also suggests its own saved logins. If you
+want only vault_fill's list and save prompt, set `autofillHints: null` on
+your fields.
+
+The vault_fill list and save prompt look and work the same on iOS and
+Android, because Flutter draws them.
 
 ## Options
 
@@ -368,7 +433,7 @@ Users can undo "Never" in the password manager.
 - The biometric check is done by the app. It does not add a second layer of
   encryption, so a person who fully controls the device may get around it.
 - On iOS, Keychain data can remain after the app is deleted. Call
-  `VaultFill.controller.clear()` on first launch if you do not want that.
+  `VaultFill.clear()` on first launch if you do not want that.
 - Filled passwords are plain text in your `TextEditingController`.
 
 ## Problems and fixes

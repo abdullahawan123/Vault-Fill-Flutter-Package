@@ -425,6 +425,24 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('a forgotten login leaves the open list', (tester) async {
+    final vault = makeVault(['ann@x.com', 'bob@x.com']);
+    await tester.pumpWidget(Harness(vault: vault));
+    await tapUser(tester);
+    expect(find.text('ann@x.com'), findsOneWidget);
+    await VaultFill.forget(
+      domain: 'example.com',
+      username: 'ann@x.com',
+      controller: vault,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ann@x.com'), findsNothing);
+    expect(find.text('bob@x.com'), findsOneWidget);
+    await VaultFill.clear(controller: vault);
+    await tester.pumpAndSettle();
+    expect(card, findsNothing);
+  });
+
   group('promptToSave', () {
     Future<VaultSaveResult> Function(VaultSavePrompt) start(
       WidgetTester tester,

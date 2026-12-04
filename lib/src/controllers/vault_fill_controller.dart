@@ -168,6 +168,24 @@ class VaultFillController extends ChangeNotifier {
     await reload();
   }
 
+  /// Deletes the saved login for [domain] and [username], if there is one.
+  ///
+  /// Returns whether a login was deleted. Use it when one person signs out of
+  /// a shared device, or when a saved password stops working.
+  Future<bool> forget({
+    required String domain,
+    required String username,
+  }) async {
+    final target = VaultCredential(
+      domain: domain,
+      username: username,
+      password: '',
+    );
+    if (await _find(target.id) == null) return false;
+    await delete(target);
+    return true;
+  }
+
   /// Deletes [credential].
   Future<void> delete(VaultCredential credential) async {
     await storage.delete(credential.id);
@@ -197,9 +215,16 @@ class VaultFillController extends ChangeNotifier {
     await reload();
   }
 
-  /// Deletes every login and every "Never" choice.
-  Future<void> clear() async {
+  /// Deletes every saved login.
+  ///
+  /// The user's "Never" choices are deleted too, unless [keepNeverChoices] is
+  /// true.
+  Future<void> clear({bool keepNeverChoices = false}) async {
+    final blocked = keepNeverChoices
+        ? await storage.readBlockedDomains()
+        : const <String>{};
     await storage.clear();
+    if (blocked.isNotEmpty) await storage.writeBlockedDomains(blocked);
     await reload();
   }
 

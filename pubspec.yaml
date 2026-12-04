@@ -1,6 +1,6 @@
 name: vault_fill
 description: "A Chrome-style floating credential dropdown for Flutter, with encrypted local storage, biometric unlock and one-call save and autofill APIs."
-version: 0.1.1
+version: 0.2.0
 repository: https://github.com/abdullahawan123/Vault-Fill-Flutter-Package
 issue_tracker: https://github.com/abdullahawan123/Vault-Fill-Flutter-Package/issues
 topics:

@@ -104,6 +104,30 @@ abstract final class VaultFill {
     return VaultSaveResult.saved;
   }
 
+  /// Deletes the saved login for [domain] and [username], if there is one.
+  ///
+  /// Returns whether a login was deleted. On a shared device, call it when
+  /// someone signs out so the next person can't fill in their login.
+  static Future<bool> forget({
+    required String domain,
+    required String username,
+    VaultFillController? controller,
+  }) => (controller ?? VaultFill.controller).forget(
+    domain: domain,
+    username: username,
+  );
+
+  /// Deletes every saved login on this device.
+  ///
+  /// The user's "Never" choices are deleted too, unless [keepNeverChoices] is
+  /// true.
+  static Future<void> clear({
+    bool keepNeverChoices = false,
+    VaultFillController? controller,
+  }) => (controller ?? VaultFill.controller).clear(
+    keepNeverChoices: keepNeverChoices,
+  );
+
   /// Opens the password manager.
   static Future<void> showManager(
     BuildContext context, {
