@@ -135,3 +135,22 @@ String? _decodePunycode(String input) {
   if (output.isEmpty) return null;
   return String.fromCharCodes(output);
 }
+
+/// Throws an [ArgumentError] unless a login can be saved.
+///
+/// The password value is never included in the error.
+void checkVaultLogin({
+  required String domain,
+  required String username,
+  required String password,
+}) {
+  if (normalizeVaultDomain(domain).isEmpty) {
+    throw ArgumentError.value(domain, 'domain', 'must name a site or app');
+  }
+  if (username.trim().isEmpty) {
+    throw ArgumentError.value(username, 'username', 'must not be empty');
+  }
+  if (password.isEmpty) {
+    throw ArgumentError('The password must not be empty.');
+  }
+}
