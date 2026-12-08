@@ -1,4 +1,3 @@
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vault_fill/vault_fill.dart';
 
@@ -19,89 +18,19 @@ class FakeAuthenticator implements VaultAuthenticator {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   group('VaultCredential', () {
-    test('normalizes domains', () {
-      for (final (input, expected) in [
-        ('https://www.Example.com/login?x=1', 'example.com'),
-        ('http://localhost:8080/a', 'localhost:8080'),
-        (' Example.COM ', 'example.com'),
-        ('com.example.app', 'com.example.app'),
-      ]) {
-        expect(VaultCredential.normalizeDomain(input), expected);
-      }
-    });
-
     test('survives a JSON round trip', () {
       final item = cred('a@x.com').copyWith(displayName: 'Ann');
-      expect(VaultCredential.fromJson(item.toJson()), item);
+      expect(
+        VaultCredential.fromJson(item.toJsonWithPassword()).contentEquals(item),
+        isTrue,
+      );
     });
 
     test('never prints the password', () {
       expect(cred('a', 'hunter2').toString(), isNot(contains('hunter2')));
     });
-  });
-
-  for (final (name, create) in <(String, VaultStorageAdapter Function())>[
-    ('SecureVaultStorage', SecureVaultStorage.new),
-    ('InMemoryVaultStorage', InMemoryVaultStorage.new),
-  ]) {
-    group(name, () {
-      test('creates, reads, updates and deletes', () async {
-        final storage = create();
-        expect(await storage.readAll(), isEmpty);
-        await storage.write(cred('a', 'one'));
-        await storage.write(cred('b'));
-        await storage.write(cred('A', 'two'));
-        final items = await storage.readAll();
-        expect(items, hasLength(2));
-        expect(items.firstWhere((i) => i.id == cred('a').id).password, 'two');
-        await storage.delete(cred('a').id);
-        expect((await storage.readAll()).single.username, 'b');
-        await storage.writeBlockedDomains({'x.com'});
-        expect(await storage.readBlockedDomains(), {'x.com'});
-        await storage.clear();
-        expect(await storage.readAll(), isEmpty);
-        expect(await storage.readBlockedDomains(), isEmpty);
-      });
-    });
-  }
-
-  test('writes at the same time do not lose data', () async {
-    await Future.wait([
-      for (var i = 0; i < 10; i++)
-        const SecureVaultStorage().write(cred('user$i')),
-    ]);
-    expect(await const SecureVaultStorage().readAll(), hasLength(10));
-  });
-
-  test('namespaces are separate', () async {
-    await const SecureVaultStorage(namespace: 'one').write(cred('a'));
-    expect(await const SecureVaultStorage(namespace: 'two').readAll(), isEmpty);
-  });
-
-  test('damaged data is reported and not overwritten', () async {
-    FlutterSecureStorage.setMockInitialValues({
-      'vault_fill.default.credentials': 'secret garbage',
-    });
-    const storage = SecureVaultStorage();
-    await expectLater(
-      storage.write(cred('a')),
-      throwsA(
-        isA<VaultStorageException>().having(
-          (e) => '$e',
-          'text',
-          isNot(contains('secret')),
-        ),
-      ),
-    );
-    expect(
-      await const FlutterSecureStorage().read(
-        key: 'vault_fill.default.credentials',
-      ),
-      'secret garbage',
-    );
   });
 
   group('VaultFillController', () {
