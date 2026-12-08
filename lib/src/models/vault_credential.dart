@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'domain.dart';
+
 /// The text shown in place of a hidden password.
 ///
 /// Its length is fixed, so it gives no hint about the real password.
@@ -106,18 +108,23 @@ class VaultCredential {
 
   /// Cleans up a domain so that equal sites compare as equal.
   ///
-  /// `https://www.Example.com/login` becomes `example.com`.
-  static String normalizeDomain(String value) {
-    var result = value.trim().toLowerCase();
-    if (result.contains('://')) {
-      final uri = Uri.tryParse(result);
-      if (uri != null && uri.host.isNotEmpty) {
-        result = uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
-      }
-    }
-    if (result.startsWith('www.')) result = result.substring(4);
-    return result;
-  }
+  /// - The scheme, user name and password, path, query and fragment are
+  ///   removed: `https://user:pw@www.Example.com/login?x#y` becomes
+  ///   `example.com`.
+  /// - Letters are lowercased, and a leading `www.` and trailing dots are
+  ///   removed.
+  /// - A default port is removed when the scheme says it is the default: 80
+  ///   for `http` and 443 for `https`. Other ports, and any port given
+  ///   without a scheme, are kept: `localhost:8080`.
+  /// - International names are kept in Unicode form. `xn--bcher-kva.de` and
+  ///   `https://b%C3%BCcher.de` both become `bücher.de`.
+  /// - Subdomains are kept, so `m.example.com` and `example.com` are
+  ///   separate sites.
+  /// - App IDs such as `com.example.app` are kept as they are.
+  ///
+  /// Returns an empty string when nothing usable is left, such as for
+  /// `https://` or whitespace.
+  static String normalizeDomain(String value) => normalizeVaultDomain(value);
 
   @override
   bool operator ==(Object other) =>
