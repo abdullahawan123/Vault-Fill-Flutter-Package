@@ -237,6 +237,19 @@ class VaultFillGroupState extends State<VaultFillGroup> {
       'VaultFillGroup.domain "${widget.domain}" does not name a site or app. '
       'Use a domain such as "example.com" or an app ID.',
     );
+    assert(
+      Localizations.maybeLocaleOf(context) == null ||
+          Localizations.of<MaterialLocalizations>(
+                context,
+                MaterialLocalizations,
+              ) !=
+              null,
+      'vault_fill needs an app built with package:material_ui. This app\'s '
+      'MaterialApp or localizations come from package:flutter/material.dart, '
+      'so the password manager, prompts and theme colors will not work. '
+      'Import package:material_ui/material_ui.dart in place of '
+      'package:flutter/material.dart.',
+    );
     return _GroupScope(
       state: this,
       config: widget,
