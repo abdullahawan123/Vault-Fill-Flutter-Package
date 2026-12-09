@@ -7,7 +7,9 @@ import '../models/vault_config.dart';
 import '../models/vault_credential.dart';
 import '../models/vault_theme.dart';
 import '../security/vault_authenticator.dart';
+import '../shared_vault.dart';
 import '../vault_fill_api.dart';
+import 'vault_fill_theme.dart';
 import 'vault_manager_sheet.dart';
 
 /// Links a username field and a password field, so that choosing a saved login
@@ -16,6 +18,9 @@ import 'vault_manager_sheet.dart';
 /// Put `VaultFillField`s anywhere below this widget.
 class VaultFillGroup extends StatefulWidget {
   /// Creates a group.
+  ///
+  /// [domain] must name a site or app; see
+  /// [VaultCredential.normalizeDomain].
   const VaultFillGroup({
     super.key,
     required this.domain,
@@ -23,8 +28,8 @@ class VaultFillGroup extends StatefulWidget {
     required this.passwordController,
     required this.child,
     this.controller,
-    this.themeMode = VaultThemeMode.dark,
-    this.style = const VaultDropdownStyle(),
+    this.themeMode,
+    this.style,
     this.displayMode = VaultDisplayMode.overlay,
     this.compactBreakpoint = 600,
     this.onAutofillComplete,
@@ -45,14 +50,17 @@ class VaultFillGroup extends StatefulWidget {
   /// The widgets that contain the fields.
   final Widget child;
 
-  /// The vault to use. Defaults to [VaultFill.controller].
+  /// The vault to use. Defaults to [VaultFill.controller], and follows it
+  /// when [VaultFill.initialize] replaces it.
   final VaultFillController? controller;
 
-  /// The color theme.
-  final VaultThemeMode themeMode;
+  /// The color theme. When null, the nearest [VaultFillTheme] decides, and
+  /// otherwise [VaultThemeMode.app].
+  final VaultThemeMode? themeMode;
 
-  /// The look of the dropdown.
-  final VaultDropdownStyle style;
+  /// The look of the list. When null, the nearest [VaultFillTheme]'s style
+  /// is used.
+  final VaultDropdownStyle? style;
 
   /// Whether to use a floating card or a bottom sheet.
   final VaultDisplayMode displayMode;
@@ -60,10 +68,14 @@ class VaultFillGroup extends StatefulWidget {
   /// Below this screen width, [VaultDisplayMode.adaptive] uses a bottom sheet.
   final double compactBreakpoint;
 
-  /// Called after both fields are filled in.
+  /// Called after both fields are filled in, with the login **without** its
+  /// password. The password is already in [passwordController].
+  ///
+  /// Filling sets the controllers' text directly, so `TextField.onChanged`
+  /// is not called. Listen to the controllers, or use this callback.
   final ValueChanged<VaultCredential>? onAutofillComplete;
 
-  /// Called when a required biometric check does not pass.
+  /// Called when a required check does not pass.
   final ValueChanged<VaultAuthResult>? onAuthenticationFailed;
 
   /// Called when storage fails. When null, the error goes to
@@ -92,6 +104,7 @@ class VaultFillGroup extends StatefulWidget {
 /// The state of a [VaultFillGroup]. Get it with [VaultFillGroup.of].
 class VaultFillGroupState extends State<VaultFillGroup> {
   bool _filling = false;
+  VaultFillController? _loadedVault;
 
   /// The vault this group uses.
   VaultFillController get vault => widget.controller ?? VaultFill.controller;
@@ -100,40 +113,67 @@ class VaultFillGroupState extends State<VaultFillGroup> {
   bool get isFilling => _filling;
 
   /// The colors this group uses.
-  VaultPalette resolvePalette(BuildContext context) =>
-      widget.style.palette ?? VaultPalette.resolve(context, widget.themeMode);
+  VaultPalette resolvePalette(BuildContext context) => VaultFillTheme.paletteOf(
+    context,
+    palette: widget.style?.palette,
+    themeMode: widget.themeMode,
+  );
+
+  /// The list style this group uses.
+  VaultDropdownStyle resolveStyle(BuildContext context) =>
+      VaultFillTheme.styleOf(context, widget.style);
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    sharedVault.addListener(_onSharedVaultChanged);
+    _load();
   }
 
   @override
   void didUpdateWidget(VaultFillGroup oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) unawaited(_load());
+    _load();
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    sharedVault.removeListener(_onSharedVaultChanged);
+    super.dispose();
+  }
+
+  void _onSharedVaultChanged() {
+    if (widget.controller != null || !mounted) return;
+    setState(_load);
+  }
+
+  void _load() {
+    final current = vault;
+    if (identical(current, _loadedVault)) return;
+    _loadedVault = current;
+    unawaited(_ensureLoaded(current));
+  }
+
+  Future<void> _ensureLoaded(VaultFillController current) async {
     try {
-      await vault.ensureLoaded();
-    } catch (error, stackTrace) {
+      if (!current.isDisposed) await current.ensureLoaded();
+    } on Object catch (error, stackTrace) {
       _report(error, stackTrace);
     }
   }
 
   /// Fills both fields with [credential].
   ///
-  /// Returns false if a required check did not pass, the login is gone, or
-  /// storage failed.
+  /// Returns false if a required check did not pass, the login is gone,
+  /// storage failed, or another fill is still running.
   Future<bool> fill(VaultCredential credential) async {
     if (_filling) return false;
     _filling = true;
     final source = vault;
+    final reason = VaultFillTheme.stringsOf(context).authenticationReason;
     try {
-      final full = await source.unlock(credential);
-      if (!mounted) return false;
+      final full = await source.unlock(credential, reason: reason);
+      if (!mounted || !identical(source, vault)) return false;
       if (full == null) {
         final result = source.lastAuthResult;
         if (result != null && result != VaultAuthResult.success) {
@@ -145,13 +185,12 @@ class VaultFillGroupState extends State<VaultFillGroup> {
       _setText(widget.passwordController, full.password);
       try {
         await source.markUsed(full);
-      } catch (error, stackTrace) {
-        // The fields are already filled, so this is not a failed fill.
+      } on Object catch (error, stackTrace) {
         _report(error, stackTrace);
       }
-      if (mounted) widget.onAutofillComplete?.call(full);
+      if (mounted) widget.onAutofillComplete?.call(full.withoutPassword());
       return true;
-    } catch (error, stackTrace) {
+    } on Object catch (error, stackTrace) {
       _report(error, stackTrace);
       return false;
     } finally {
@@ -174,8 +213,7 @@ class VaultFillGroupState extends State<VaultFillGroup> {
       VaultManagerSheet.show(
         context,
         controller: vault,
-        themeMode: widget.themeMode,
-        palette: widget.style.palette,
+        palette: resolvePalette(context),
       ),
     );
   }
@@ -193,21 +231,36 @@ class VaultFillGroupState extends State<VaultFillGroup> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _GroupScope(state: this, config: widget, child: widget.child);
+  Widget build(BuildContext context) {
+    assert(
+      VaultCredential.normalizeDomain(widget.domain).isNotEmpty,
+      'VaultFillGroup.domain "${widget.domain}" does not name a site or app. '
+      'Use a domain such as "example.com" or an app ID.',
+    );
+    return _GroupScope(
+      state: this,
+      config: widget,
+      vault: vault,
+      child: widget.child,
+    );
+  }
 }
 
 class _GroupScope extends InheritedWidget {
   const _GroupScope({
     required this.state,
     required this.config,
+    required this.vault,
     required super.child,
   });
 
   final VaultFillGroupState state;
   final VaultFillGroup config;
+  final VaultFillController vault;
 
   @override
   bool updateShouldNotify(_GroupScope oldWidget) =>
-      oldWidget.config != config || oldWidget.state != state;
+      oldWidget.config != config ||
+      oldWidget.state != state ||
+      !identical(oldWidget.vault, vault);
 }

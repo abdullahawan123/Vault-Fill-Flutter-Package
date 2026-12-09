@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/vault_config.dart';
 import '../models/vault_credential.dart';
+import '../models/vault_strings.dart';
 import '../models/vault_theme.dart';
 import 'chrome_dropdown_overlay.dart';
 
@@ -17,6 +18,7 @@ Future<VaultSaveResult> showVaultSavePrompt({
   required String domain,
   required bool isUpdate,
   required VaultPalette palette,
+  required VaultFillStrings strings,
   required Duration duration,
 }) async {
   Widget card(ValueChanged<VaultSaveResult> onChoice) => VaultSaveCard(
@@ -24,6 +26,7 @@ Future<VaultSaveResult> showVaultSavePrompt({
     domain: domain,
     isUpdate: isUpdate,
     palette: palette,
+    strings: strings,
     onChoice: onChoice,
   );
   final context = navigator.context;
@@ -119,13 +122,12 @@ class _VaultSaveBannerState extends State<VaultSaveBanner>
     vsync: this,
     duration: const Duration(milliseconds: 220),
   )..forward();
-  late final Timer _timer = Timer(widget.duration, widget.onTimeout);
+  late final Timer _timer;
 
   @override
   void initState() {
     super.initState();
-    // Starts the timer, which is created on first use.
-    _timer;
+    _timer = Timer(widget.duration, widget.onTimeout);
   }
 
   @override
@@ -179,6 +181,7 @@ class VaultSaveCard extends StatelessWidget {
     required this.isUpdate,
     required this.palette,
     required this.onChoice,
+    this.strings = const VaultFillStrings(),
   });
 
   /// The username that would be saved.
@@ -192,6 +195,9 @@ class VaultSaveCard extends StatelessWidget {
 
   /// The colors.
   final VaultPalette palette;
+
+  /// The text.
+  final VaultFillStrings strings;
 
   /// Called with the user's choice.
   final ValueChanged<VaultSaveResult> onChoice;
@@ -214,7 +220,9 @@ class VaultSaveCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      isUpdate ? 'Update password?' : 'Save password?',
+                      isUpdate
+                          ? strings.updatePasswordTitle
+                          : strings.savePasswordTitle,
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
@@ -223,13 +231,9 @@ class VaultSaveCard extends StatelessWidget {
                     ),
                   ),
                   IconButton(
+                    tooltip: strings.close,
                     onPressed: () => onChoice(VaultSaveResult.dismissed),
-                    icon: Icon(
-                      Icons.close,
-                      size: 20,
-                      color: palette.muted,
-                      semanticLabel: 'Close',
-                    ),
+                    icon: Icon(Icons.close, size: 20, color: palette.muted),
                   ),
                 ],
               ),
@@ -258,7 +262,15 @@ class VaultSaveCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: muted,
                         ),
-                        Text(kVaultPasswordMask, maxLines: 1, style: muted),
+                        Semantics(
+                          label: strings.passwordHidden,
+                          excludeSemantics: true,
+                          child: Text(
+                            kVaultPasswordMask,
+                            maxLines: 1,
+                            style: muted,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -270,15 +282,14 @@ class VaultSaveCard extends StatelessWidget {
                 child: Wrap(
                   spacing: 8,
                   children: [
-                    // Blocking a site with a saved login would be confusing.
                     if (!isUpdate)
                       TextButton(
                         onPressed: () => onChoice(VaultSaveResult.never),
-                        child: const Text('Never'),
+                        child: Text(strings.never),
                       ),
                     FilledButton(
                       onPressed: () => onChoice(VaultSaveResult.saved),
-                      child: Text(isUpdate ? 'Update' : 'Save'),
+                      child: Text(isUpdate ? strings.update : strings.save),
                     ),
                   ],
                 ),

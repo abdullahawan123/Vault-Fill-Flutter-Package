@@ -32,7 +32,7 @@ class _DemoAppState extends State<DemoApp> {
     themeMode: switch (_theme) {
       VaultThemeMode.dark => ThemeMode.dark,
       VaultThemeMode.light => ThemeMode.light,
-      VaultThemeMode.system => ThemeMode.system,
+      VaultThemeMode.system || VaultThemeMode.app => ThemeMode.system,
     },
     home: LoginPage(
       storage: widget.storage,
@@ -159,7 +159,6 @@ class _LoginPageState extends State<LoginPage> {
         username: _email.text,
         password: _password.text,
         prompt: _prompt,
-        themeMode: widget.theme,
         controller: _vault,
       );
       if (!mounted) return;
@@ -169,6 +168,8 @@ class _LoginPageState extends State<LoginPage> {
         VaultSaveResult.unchanged => 'Signed in',
         VaultSaveResult.never => 'Signed in. This site is never saved.',
         VaultSaveResult.dismissed => 'Signed in without saving',
+        VaultSaveResult.authenticationUnavailable =>
+          'Signed in. Set up a screen lock to save passwords.',
       });
     });
   }
@@ -269,7 +270,6 @@ class _LoginPageState extends State<LoginPage> {
     controller: _vault,
     usernameController: _email,
     passwordController: _password,
-    themeMode: widget.theme,
     displayMode: _display,
     onAutofillComplete: (_) => _turnDial(),
     onAuthenticationFailed: (result) => _say(
@@ -405,8 +405,7 @@ class _LoginPageState extends State<LoginPage> {
               unawaited(
                 VaultFill.showManager(
                   context,
-                  themeMode: widget.theme,
-                  controller: _vault,
+                            controller: _vault,
                 ),
               );
             },

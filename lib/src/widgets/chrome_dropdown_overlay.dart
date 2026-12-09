@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/vault_credential.dart';
+import '../models/vault_strings.dart';
 import '../models/vault_theme.dart';
 
 const double _caretHeight = 8;
@@ -27,7 +28,11 @@ class ChromeDropdownOverlay extends StatelessWidget {
     required this.highlightedIndex,
     required this.onSelected,
     required this.onManage,
+    this.strings = const VaultFillStrings(),
   });
+
+  /// The text.
+  final VaultFillStrings strings;
 
   /// Ties the card to the text field.
   final LayerLink link;
@@ -63,7 +68,6 @@ class ChromeDropdownOverlay extends StatelessWidget {
       Offset.zero & info.childSize,
     );
     final screen = info.overlaySize;
-    // A Scaffold hides the keyboard size from its body, so ask the view itself.
     final media = MediaQueryData.fromView(View.of(context));
     final top = media.viewPadding.top + _screenMargin;
     final bottom =
@@ -83,8 +87,6 @@ class ChromeDropdownOverlay extends StatelessWidget {
     final offScreen = field.bottom < top || field.top > bottom;
     if (offScreen || height < 48) return const SizedBox.shrink();
 
-    // By default the card matches the field exactly. A custom width must also
-    // be kept on the screen.
     final customWidth = style.width;
     var width = info.childSize.width;
     var dx = 0.0;
@@ -124,6 +126,7 @@ class ChromeDropdownOverlay extends StatelessWidget {
                       credentials: credentials,
                       palette: palette,
                       style: style,
+                      strings: strings,
                       highlightedIndex: highlightedIndex,
                       onSelected: onSelected,
                       onManage: onManage,
@@ -188,7 +191,11 @@ class ChromeDropdownCard extends StatefulWidget {
     this.highlightedIndex = -1,
     this.caretBelow = false,
     this.flat = false,
+    this.strings = const VaultFillStrings(),
   });
+
+  /// The text.
+  final VaultFillStrings strings;
 
   /// The logins to show.
   final List<VaultCredential> credentials;
@@ -321,6 +328,7 @@ class _ChromeDropdownCardState extends State<ChromeDropdownCard> {
           credential: credential,
           palette: widget.palette,
           style: widget.style,
+          strings: widget.strings,
           highlighted: highlighted,
           onTap: select,
         );
@@ -339,7 +347,7 @@ class _ChromeDropdownCardState extends State<ChromeDropdownCard> {
             const SizedBox(width: 16),
             Expanded(
               child: Text(
-                widget.style.manageLabel,
+                widget.style.manageLabel ?? widget.strings.managePasswords,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 14, color: widget.palette.onSurface),
@@ -358,6 +366,7 @@ class _CredentialRow extends StatelessWidget {
     required this.credential,
     required this.palette,
     required this.style,
+    required this.strings,
     required this.highlighted,
     required this.onTap,
   });
@@ -365,6 +374,7 @@ class _CredentialRow extends StatelessWidget {
   final VaultCredential credential;
   final VaultPalette palette;
   final VaultDropdownStyle style;
+  final VaultFillStrings strings;
   final bool highlighted;
   final VoidCallback onTap;
 
@@ -373,7 +383,7 @@ class _CredentialRow extends StatelessWidget {
     final small = TextStyle(fontSize: 12, height: 1.3, color: palette.muted);
     return Semantics(
       button: true,
-      label: 'Fill in ${credential.username} for ${credential.domain}',
+      label: strings.fillLogin(credential.username, credential.domain),
       excludeSemantics: true,
       onTap: onTap,
       child: Ink(

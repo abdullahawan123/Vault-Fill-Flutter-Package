@@ -10,6 +10,7 @@ import '../models/vault_config.dart';
 import '../models/vault_credential.dart';
 import 'chrome_dropdown_overlay.dart';
 import 'vault_fill_group.dart';
+import 'vault_fill_theme.dart';
 
 /// Which part of a login a field holds.
 enum VaultFieldType {
@@ -24,13 +25,14 @@ enum VaultFieldType {
 ///
 /// Wrap any `TextField` or `TextFormField`. The field keeps its own
 /// decoration, validation, controller and focus node. A `VaultFillGroup` is
-/// needed somewhere above this widget.
+/// needed somewhere above this widget, and the field must use one of the
+/// group's two controllers.
 class VaultFillField extends StatefulWidget {
   /// Creates a wrapper around [child].
   const VaultFillField({
     super.key,
     required this.child,
-    this.type = VaultFieldType.username,
+    this.type,
     this.enabled = true,
   });
 
@@ -38,7 +40,11 @@ class VaultFillField extends StatefulWidget {
   final Widget child;
 
   /// Which part of a login this field holds.
-  final VaultFieldType type;
+  ///
+  /// When null, it is worked out from the field's controller: the group's
+  /// `passwordController` means [VaultFieldType.password], and anything else
+  /// means [VaultFieldType.username].
+  final VaultFieldType? type;
 
   /// Whether the dropdown may appear.
   final bool enabled;
@@ -63,10 +69,12 @@ class _VaultFillFieldState extends State<VaultFillField>
   bool _filtering = false;
   bool _visibleInScroll = true;
   bool _sheetOpen = false;
-  // Set when the user closes the list or picks a login. It stops the list from
-  // opening again when focus comes back by itself.
   bool _stayClosed = false;
   int _highlighted = -1;
+  VaultFieldType _type = VaultFieldType.username;
+  bool _typeCheckScheduled = false;
+
+  VaultFieldType get _fieldType => widget.type ?? _type;
 
   @override
   void initState() {
@@ -84,6 +92,7 @@ class _VaultFillFieldState extends State<VaultFillField>
       _vault = group.vault..addListener(_onVaultChanged);
     }
     _bindText();
+    _scheduleTypeCheck();
     final position = Scrollable.maybeOf(context)?.position;
     if (_scrollPosition != position) {
       _scrollPosition?.removeListener(_checkVisibility);
@@ -96,12 +105,57 @@ class _VaultFillFieldState extends State<VaultFillField>
   void didUpdateWidget(VaultFillField oldWidget) {
     super.didUpdateWidget(oldWidget);
     _bindText();
+    _scheduleTypeCheck();
     _scheduleSync();
+  }
+
+  void _scheduleTypeCheck() {
+    if (_typeCheckScheduled) return;
+    _typeCheckScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _typeCheckScheduled = false;
+      if (mounted) _checkType();
+    });
+  }
+
+  void _checkType() {
+    final controller = _findTextController();
+    if (controller == null) return;
+    final config = _group!.widget;
+    assert(
+      identical(controller, config.usernameController) ||
+          identical(controller, config.passwordController),
+      'The text field inside this VaultFillField does not use either of the '
+      "VaultFillGroup's controllers. Pass the group's usernameController or "
+      'passwordController to the TextField or TextFormField.',
+    );
+    final type = identical(controller, config.passwordController)
+        ? VaultFieldType.password
+        : VaultFieldType.username;
+    if (type == _type) return;
+    _type = type;
+    _bindText();
+  }
+
+  TextEditingController? _findTextController() {
+    EditableText? found;
+    void visit(Element element) {
+      if (found != null) return;
+      final widget = element.widget;
+      if (widget is EditableText) {
+        found = widget;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+    return found?.controller;
   }
 
   void _bindText() {
     final config = _group!.widget;
-    final text = widget.type == VaultFieldType.username
+    final text = _fieldType == VaultFieldType.username
         ? config.usernameController
         : config.passwordController;
     if (_text == text) return;
@@ -112,7 +166,6 @@ class _VaultFillFieldState extends State<VaultFillField>
 
   @override
   void didChangeMetrics() {
-    // The keyboard opened or closed, or the window changed size.
     if (_portal.isShowing) setState(() {});
     _checkVisibility();
   }
@@ -128,10 +181,12 @@ class _VaultFillFieldState extends State<VaultFillField>
 
   List<VaultCredential> get _matches {
     final group = _group!;
-    final query = _filtering && widget.type == VaultFieldType.username
+    final vault = group.vault;
+    if (vault.isDisposed || !vault.isLoaded) return const [];
+    final query = _filtering && _fieldType == VaultFieldType.username
         ? group.widget.usernameController.text
         : '';
-    return group.vault.search(group.widget.domain, query);
+    return vault.search(group.widget.domain, query);
   }
 
   bool get _usesSheet => switch (_group!.widget.displayMode) {
@@ -147,12 +202,10 @@ class _VaultFillFieldState extends State<VaultFillField>
 
   void _onTextChanged() {
     final text = _text!.text;
-    // Moving the cursor also calls this, so check that the text changed.
     if (text == _lastText) return;
     _lastText = text;
     if (!_focused || _group!.isFilling) return;
-    if (widget.type == VaultFieldType.password) {
-      // The user is typing their own password, so get out of the way.
+    if (_fieldType == VaultFieldType.password) {
       _stayClosed = true;
       _close();
       return;
@@ -197,7 +250,6 @@ class _VaultFillFieldState extends State<VaultFillField>
   bool _syncScheduled = false;
   bool _sheetRequested = false;
 
-  // The overlay cannot be shown or hidden while widgets are being built.
   void _scheduleSync({bool openSheet = false}) {
     _sheetRequested |= openSheet;
     if (SchedulerBinding.instance.schedulerPhase !=
@@ -229,7 +281,6 @@ class _VaultFillFieldState extends State<VaultFillField>
     }
   }
 
-  /// Hides the card while its field is scrolled out of view.
   void _checkVisibility() {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -268,8 +319,9 @@ class _VaultFillFieldState extends State<VaultFillField>
     _sheetOpen = true;
     final group = _group!;
     final palette = group.resolvePalette(context);
+    final style = group.resolveStyle(context);
+    final strings = VaultFillTheme.stringsOf(context);
     final credentials = _matches;
-    // A login, or true for "Manage passwords...".
     final choice = await showModalBottomSheet<Object>(
       context: context,
       useRootNavigator: true,
@@ -283,7 +335,7 @@ class _VaultFillFieldState extends State<VaultFillField>
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
-              'Use a saved password?',
+              strings.useSavedPassword,
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
@@ -297,7 +349,8 @@ class _VaultFillFieldState extends State<VaultFillField>
               child: ChromeDropdownCard(
                 credentials: credentials,
                 palette: palette,
-                style: group.widget.style,
+                style: style,
+                strings: strings,
                 flat: true,
                 onSelected: (item) => Navigator.pop(context, item),
                 onManage: () => Navigator.pop(context, true),
@@ -357,7 +410,8 @@ class _VaultFillFieldState extends State<VaultFillField>
         tapGroup: this,
         credentials: _matches,
         palette: group.resolvePalette(context),
-        style: group.widget.style,
+        style: group.resolveStyle(context),
+        strings: VaultFillTheme.stringsOf(context),
         highlightedIndex: _highlighted,
         onSelected: _select,
         onManage: _manage,

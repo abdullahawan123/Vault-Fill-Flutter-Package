@@ -4,13 +4,18 @@ import 'vault_credential.dart';
 
 /// Which color theme to use.
 enum VaultThemeMode {
+  /// Follows your app's light or dark theme, from `Theme.of(context)`.
+  /// This is the default.
+  app,
+
   /// Chrome's dark colors.
   dark,
 
   /// Chrome's light colors.
   light,
 
-  /// Follows the device's light or dark setting.
+  /// Follows the phone's light or dark setting, even when your app's theme
+  /// differs.
   system,
 }
 
@@ -66,16 +71,36 @@ class VaultPalette {
     onAccent: Color(0xFFFFFFFF),
   );
 
+  /// Builds a palette from your app's colors.
+  ///
+  /// The card uses `surfaceContainerHigh`, text uses `onSurface` and
+  /// `onSurfaceVariant`, lines use `outlineVariant`, and buttons use
+  /// `primary`.
+  factory VaultPalette.fromColorScheme(ColorScheme scheme) => VaultPalette(
+    brightness: scheme.brightness,
+    surface: scheme.surfaceContainerHigh,
+    onSurface: scheme.onSurface,
+    muted: scheme.onSurfaceVariant,
+    divider: scheme.outlineVariant,
+    highlight: scheme.surfaceContainerHighest,
+    iconBackground: scheme.surfaceContainerHighest,
+    accent: scheme.primary,
+    onAccent: scheme.onPrimary,
+  );
+
   /// Picks the palette for [mode].
-  static VaultPalette resolve(BuildContext context, VaultThemeMode mode) =>
-      switch (mode) {
-        VaultThemeMode.dark => dark,
-        VaultThemeMode.light => light,
-        VaultThemeMode.system =>
-          MediaQuery.platformBrightnessOf(context) == Brightness.dark
-              ? dark
-              : light,
-      };
+  ///
+  /// [VaultThemeMode.app] reads `Theme.of(context)`, so the palette changes
+  /// when your app's theme does.
+  static VaultPalette resolve(BuildContext context, VaultThemeMode mode) {
+    final brightness = switch (mode) {
+      VaultThemeMode.app => Theme.of(context).brightness,
+      VaultThemeMode.dark => Brightness.dark,
+      VaultThemeMode.light => Brightness.light,
+      VaultThemeMode.system => MediaQuery.platformBrightnessOf(context),
+    };
+    return brightness == Brightness.dark ? dark : light;
+  }
 
   /// Whether this is a light or a dark palette.
   final Brightness brightness;
@@ -103,6 +128,32 @@ class VaultPalette {
 
   /// The color of text on top of [accent].
   final Color onAccent;
+
+  @override
+  bool operator ==(Object other) =>
+      other is VaultPalette &&
+      other.brightness == brightness &&
+      other.surface == surface &&
+      other.onSurface == onSurface &&
+      other.muted == muted &&
+      other.divider == divider &&
+      other.highlight == highlight &&
+      other.iconBackground == iconBackground &&
+      other.accent == accent &&
+      other.onAccent == onAccent;
+
+  @override
+  int get hashCode => Object.hash(
+    brightness,
+    surface,
+    onSurface,
+    muted,
+    divider,
+    highlight,
+    iconBackground,
+    accent,
+    onAccent,
+  );
 
   /// Returns a Material theme that matches this palette.
   ThemeData toThemeData() => ThemeData(
@@ -132,7 +183,8 @@ class VaultDropdownStyle {
     this.gap = 4,
     this.showCaret = true,
     this.showManageFooter = true,
-    this.manageLabel = 'Manage passwords...',
+    @Deprecated('Use VaultFillStrings.managePasswords instead.')
+    this.manageLabel,
     this.usernameStyle,
     this.domainStyle,
     this.passwordStyle,
@@ -144,6 +196,8 @@ class VaultDropdownStyle {
        assert(itemHeight > 0);
 
   /// Custom colors. When null, the theme mode decides.
+  ///
+  /// [VaultPalette.fromColorScheme] matches your app's colors.
   final VaultPalette? palette;
 
   /// How round the card's corners are.
@@ -170,8 +224,10 @@ class VaultDropdownStyle {
   /// Whether to show the "Manage passwords..." row.
   final bool showManageFooter;
 
-  /// The text of the "Manage passwords..." row.
-  final String manageLabel;
+  /// The text of the "Manage passwords..." row. When null,
+  /// `VaultFillStrings.managePasswords` is used.
+  @Deprecated('Use VaultFillStrings.managePasswords instead.')
+  final String? manageLabel;
 
   /// Changes to the username's text style.
   final TextStyle? usernameStyle;
@@ -189,4 +245,42 @@ class VaultDropdownStyle {
 
   /// Replaces the default row.
   final VaultItemBuilder? itemBuilder;
+
+  @override
+  bool operator ==(Object other) =>
+      other is VaultDropdownStyle &&
+      other.palette == palette &&
+      other.borderRadius == borderRadius &&
+      other.elevation == elevation &&
+      other.maxVisibleItems == maxVisibleItems &&
+      other.itemHeight == itemHeight &&
+      other.width == width &&
+      other.gap == gap &&
+      other.showCaret == showCaret &&
+      other.showManageFooter == showManageFooter &&
+      other.manageLabel == manageLabel &&
+      other.usernameStyle == usernameStyle &&
+      other.domainStyle == domainStyle &&
+      other.passwordStyle == passwordStyle &&
+      other.itemBuilder == itemBuilder &&
+      other.openDuration == openDuration;
+
+  @override
+  int get hashCode => Object.hash(
+    palette,
+    borderRadius,
+    elevation,
+    maxVisibleItems,
+    itemHeight,
+    width,
+    gap,
+    showCaret,
+    showManageFooter,
+    manageLabel,
+    usernameStyle,
+    domainStyle,
+    passwordStyle,
+    itemBuilder,
+    openDuration,
+  );
 }
