@@ -402,12 +402,7 @@ class _LoginPageState extends State<LoginPage> {
           OutlinedButton(
             onPressed: () {
               Navigator.pop(sheet);
-              unawaited(
-                VaultFill.showManager(
-                  context,
-                            controller: _vault,
-                ),
-              );
+              unawaited(VaultFill.showManager(context, controller: _vault));
             },
             child: const Text('Manage passwords'),
           ),
