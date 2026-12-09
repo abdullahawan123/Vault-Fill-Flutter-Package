@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../security/vault_authenticator.dart';
 import '../storage/secure_vault_storage.dart';
 import '../storage/vault_storage_adapter.dart';
@@ -38,7 +40,7 @@ enum VaultSavePrompt {
   /// A dialog in the middle of the screen.
   dialog,
 
-  /// No question: save right away.
+  /// No question: save right away, unless the user chose "Never".
   silent,
 }
 
@@ -55,29 +57,54 @@ enum VaultSaveResult {
 
   /// The user closed the prompt, or it timed out.
   dismissed,
+
+  /// Nothing was saved, because a check is needed before filling and this
+  /// device cannot run it. For example, it has no screen lock.
+  authenticationUnavailable,
 }
 
+/// What `VaultFill.initialize` does when the saved logins are damaged.
+enum VaultOnCorrupted {
+  /// Throws a `VaultStorageException` with `isCorrupted` set. Call
+  /// `VaultFill.resetCorruptedVault` to start again.
+  throwError,
+
+  /// Deletes this vault's data and starts with an empty vault.
+  resetSilently,
+}
+
+bool get _isPlatformSupported =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
+bool _warnedUnsupported = false;
+
 /// Storage and security settings for a vault.
+@immutable
 class VaultSecurityConfig {
   /// Uses encrypted device storage. This is the default.
   ///
-  /// Set [authenticateOnReveal] to ask for a biometric check before a
-  /// password is shown in the password manager.
+  /// Set [authenticateOnFill] to ask for a check before a password is filled
+  /// in, and [authenticateOnReveal] to ask before one is shown in the
+  /// password manager.
   const VaultSecurityConfig.encrypted({
     this.namespace = 'default',
+    this.authenticateOnFill = false,
     this.authenticateOnReveal = false,
     this.authenticator = const LocalVaultAuthenticator(),
-    this.authenticationReason = defaultReason,
+    this.authenticationReason,
+    this.protectRevealedPasswords = true,
   }) : mode = StorageMode.encrypted,
-       adapter = null,
-       authenticateOnFill = false;
+       adapter = null;
 
-  /// Uses encrypted device storage and asks for a biometric check before a
-  /// password is filled in or shown.
+  /// Uses encrypted device storage and asks for a check before a password is
+  /// filled in or shown.
   const VaultSecurityConfig.biometricProtected({
     this.namespace = 'default',
     this.authenticator = const LocalVaultAuthenticator(),
-    this.authenticationReason = defaultReason,
+    this.authenticationReason,
+    this.protectRevealedPasswords = true,
   }) : mode = StorageMode.biometricProtected,
        adapter = null,
        authenticateOnFill = true,
@@ -89,11 +116,12 @@ class VaultSecurityConfig {
     this.authenticateOnFill = false,
     this.authenticateOnReveal = false,
     this.authenticator = const LocalVaultAuthenticator(),
-    this.authenticationReason = defaultReason,
+    this.authenticationReason,
+    this.protectRevealedPasswords = true,
   }) : mode = StorageMode.custom,
        namespace = 'default';
 
-  /// The default message in the biometric prompt.
+  /// The English message in the check prompt when no other is given.
   static const String defaultReason = 'Verify it\'s you to use this password';
 
   /// The storage mode.
@@ -113,13 +141,71 @@ class VaultSecurityConfig {
   /// password manager.
   final bool authenticateOnReveal;
 
-  /// Runs the biometric check.
+  /// Runs the check.
   final VaultAuthenticator authenticator;
 
-  /// The message shown in the biometric prompt.
-  final String authenticationReason;
+  /// The message shown in the check prompt.
+  ///
+  /// When null or blank, `VaultFillStrings.authenticationReason` is used,
+  /// which is [defaultReason] unless you translate it.
+  final String? authenticationReason;
+
+  /// Whether to block screenshots and screen recording while a password is
+  /// shown in the password manager.
+  ///
+  /// On Android, the window is marked secure. On iOS, shown passwords are
+  /// hidden while the screen is recorded or mirrored, and after a
+  /// screenshot.
+  final bool protectRevealedPasswords;
 
   /// Returns the storage these settings describe.
-  VaultStorageAdapter createStorage() =>
-      adapter ?? SecureVaultStorage(namespace: namespace);
+  ///
+  /// On platforms other than Android and iOS, the built-in modes use
+  /// [InMemoryVaultStorage], so nothing is kept after the app closes.
+  VaultStorageAdapter createStorage() {
+    final custom = adapter;
+    if (custom != null) return custom;
+    if (_isPlatformSupported) return SecureVaultStorage(namespace: namespace);
+    if (!_warnedUnsupported) {
+      _warnedUnsupported = true;
+      debugPrint(
+        'vault_fill: encrypted storage is only available on Android and iOS. '
+        'Saved logins are kept in memory on this platform.',
+      );
+    }
+    return InMemoryVaultStorage();
+  }
+
+  /// Returns the check message: [authenticationReason] if set, otherwise
+  /// [fallback], otherwise [defaultReason].
+  String reasonOr(String? fallback) {
+    for (final text in [authenticationReason, fallback]) {
+      if (text != null && text.trim().isNotEmpty) return text;
+    }
+    return defaultReason;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is VaultSecurityConfig &&
+      other.mode == mode &&
+      other.namespace == namespace &&
+      identical(other.adapter, adapter) &&
+      other.authenticateOnFill == authenticateOnFill &&
+      other.authenticateOnReveal == authenticateOnReveal &&
+      other.authenticator == authenticator &&
+      other.authenticationReason == authenticationReason &&
+      other.protectRevealedPasswords == protectRevealedPasswords;
+
+  @override
+  int get hashCode => Object.hash(
+    mode,
+    namespace,
+    adapter == null ? null : identityHashCode(adapter),
+    authenticateOnFill,
+    authenticateOnReveal,
+    authenticator,
+    authenticationReason,
+    protectRevealedPasswords,
+  );
 }

@@ -4,100 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vault_fill/src/widgets/chrome_dropdown_overlay.dart';
 import 'package:vault_fill/vault_fill.dart';
 
-class FakeAuthenticator implements VaultAuthenticator {
-  FakeAuthenticator(this.result);
-  VaultAuthResult result;
-
-  @override
-  Future<VaultAuthResult> authenticate(String reason) async => result;
-}
-
-VaultCredential cred(String user) => VaultCredential(
-  domain: 'example.com',
-  username: user,
-  password: 'pw-$user',
-);
-
-class Harness extends StatefulWidget {
-  const Harness({
-    super.key,
-    required this.vault,
-    this.mode = VaultDisplayMode.overlay,
-    this.topSpace = 20,
-    this.style = const VaultDropdownStyle(),
-    this.themeMode = VaultThemeMode.dark,
-    this.onComplete,
-    this.onAuthFailed,
-  });
-
-  final VaultFillController vault;
-  final VaultDisplayMode mode;
-  final double topSpace;
-  final VaultDropdownStyle style;
-  final VaultThemeMode themeMode;
-  final ValueChanged<VaultCredential>? onComplete;
-  final ValueChanged<VaultAuthResult>? onAuthFailed;
-
-  @override
-  State<Harness> createState() => HarnessState();
-}
-
-class HarnessState extends State<Harness> {
-  final user = TextEditingController();
-  final pass = TextEditingController();
-  final focus = FocusNode();
-
-  @override
-  void dispose() {
-    user.dispose();
-    pass.dispose();
-    focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    home: Scaffold(
-      body: VaultFillGroup(
-        domain: 'example.com',
-        controller: widget.vault,
-        usernameController: user,
-        passwordController: pass,
-        displayMode: widget.mode,
-        style: widget.style,
-        themeMode: widget.themeMode,
-        onAutofillComplete: widget.onComplete,
-        onAuthenticationFailed: widget.onAuthFailed,
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              SizedBox(height: widget.topSpace),
-              VaultFillField(
-                child: TextField(
-                  key: const Key('user'),
-                  controller: user,
-                  focusNode: focus,
-                ),
-              ),
-              VaultFillField(
-                type: VaultFieldType.password,
-                child: TextField(
-                  key: const Key('pass'),
-                  controller: pass,
-                  obscureText: true,
-                ),
-              ),
-              const SizedBox(height: 1500),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-final userField = find.byKey(const Key('user'));
-final card = find.byType(ChromeDropdownCard);
+import 'support.dart';
 
 void main() {
   VaultFillController makeVault(
@@ -186,7 +93,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(stateOf(tester).user.text, 'ann@x.com');
     expect(stateOf(tester).pass.text, 'pw-ann@x.com');
-    expect(filled!.password, 'pw-ann@x.com');
+    expect(filled!.username, 'ann@x.com');
+    expect(filled!.password, isEmpty);
     expect(card, findsNothing);
     await tester.tap(userField);
     await tester.pumpAndSettle();

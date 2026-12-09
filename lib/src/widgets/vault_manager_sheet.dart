@@ -1,33 +1,47 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/vault_fill_controller.dart';
 import '../models/vault_credential.dart';
+import '../models/vault_strings.dart';
 import '../models/vault_theme.dart';
+import '../platform/vault_platform.dart';
 import '../security/vault_authenticator.dart';
+import '../shared_vault.dart';
 import '../vault_fill_api.dart';
 import 'chrome_dropdown_overlay.dart';
+import 'vault_fill_theme.dart';
 
 /// A list of saved logins that the user can copy, reveal and delete.
 ///
 /// Open it with [show], or place it in your own screen.
+///
+/// Only usernames can be copied; passwords never reach the clipboard.
+/// Shown passwords are hidden again when the app leaves the foreground,
+/// and, when [VaultSecurityConfig.protectRevealedPasswords] is on, they are
+/// kept out of screenshots and recordings.
 class VaultManagerSheet extends StatefulWidget {
   /// Creates the list.
   const VaultManagerSheet({
     super.key,
     this.controller,
-    this.palette = VaultPalette.dark,
+    this.themeMode,
+    this.palette,
     this.domain,
     this.scrollController,
   });
 
-  /// The vault to show. Defaults to [VaultFill.controller].
+  /// The vault to show. Defaults to [VaultFill.controller], and follows it
+  /// when [VaultFill.initialize] replaces it.
   final VaultFillController? controller;
 
-  /// The colors.
-  final VaultPalette palette;
+  /// The color theme. When null, the nearest [VaultFillTheme] decides, and
+  /// otherwise [VaultThemeMode.app].
+  final VaultThemeMode? themeMode;
+
+  /// Exact colors. Wins over [themeMode].
+  final VaultPalette? palette;
 
   /// Shows only this domain's logins. When null, all logins are shown.
   final String? domain;
@@ -39,11 +53,16 @@ class VaultManagerSheet extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     VaultFillController? controller,
-    VaultThemeMode themeMode = VaultThemeMode.dark,
+    VaultThemeMode? themeMode,
     VaultPalette? palette,
     String? domain,
   }) {
-    final colors = palette ?? VaultPalette.resolve(context, themeMode);
+    final colors = VaultFillTheme.paletteOf(
+      context,
+      palette: palette,
+      themeMode: themeMode,
+    );
+    final theme = VaultFillTheme.maybeOf(context);
     return showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -55,12 +74,22 @@ class VaultManagerSheet extends StatefulWidget {
         expand: false,
         initialChildSize: 0.65,
         maxChildSize: 0.95,
-        builder: (context, scrollController) => VaultManagerSheet(
-          controller: controller,
-          palette: colors,
-          domain: domain,
-          scrollController: scrollController,
-        ),
+        builder: (context, scrollController) {
+          final sheet = VaultManagerSheet(
+            controller: controller,
+            palette: colors,
+            domain: domain,
+            scrollController: scrollController,
+          );
+          if (theme == null) return sheet;
+          return VaultFillTheme(
+            themeMode: theme.themeMode,
+            palette: theme.palette,
+            style: theme.style,
+            strings: theme.strings,
+            child: sheet,
+          );
+        },
       ),
     );
   }
@@ -71,54 +100,96 @@ class VaultManagerSheet extends StatefulWidget {
 
 class _VaultManagerSheetState extends State<VaultManagerSheet>
     with WidgetsBindingObserver {
-  // Passwords on screen now, by credential ID.
   final Map<String, String> _revealed = {};
   String? _confirmingDelete;
   String? _message;
   Timer? _messageTimer;
+  bool _secure = false;
+  VaultFillController? _listened;
 
   VaultFillController get _vault => widget.controller ?? VaultFill.controller;
-  VaultPalette get _palette => widget.palette;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_try(() => _vault.ensureLoaded()));
+    sharedVault.addListener(_onVaultSwitched);
+    VaultPlatform.addCaptureListener(_hideAll);
+    _attach();
   }
 
   @override
   void didUpdateWidget(VaultManagerSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      _revealed.clear();
-      unawaited(_try(() => _vault.ensureLoaded()));
-    }
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Keeps passwords out of the app switcher. "inactive" is left alone
-    // because the biometric prompt itself causes it.
-    if (state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.paused) {
-      setState(_revealed.clear);
-    }
+    if (oldWidget.controller != widget.controller) _attach();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    sharedVault.removeListener(_onVaultSwitched);
+    VaultPlatform.removeCaptureListener(_hideAll);
+    _listened?.removeListener(_onVaultChanged);
     _messageTimer?.cancel();
     _revealed.clear();
+    _setSecure(false);
     super.dispose();
   }
+
+  void _onVaultSwitched() {
+    if (widget.controller == null && mounted) setState(_attach);
+  }
+
+  void _attach() {
+    final vault = _vault;
+    if (identical(vault, _listened)) return;
+    _listened?.removeListener(_onVaultChanged);
+    _listened = vault..addListener(_onVaultChanged);
+    _revealed.clear();
+    _confirmingDelete = null;
+    _setSecure(false);
+    unawaited(_try(vault.ensureLoaded));
+  }
+
+  void _onVaultChanged() {
+    if (!mounted) return;
+    final ids = {for (final item in _vault.credentials) item.id};
+    _revealed.removeWhere((id, _) => !ids.contains(id));
+    if (_revealed.isEmpty) _setSecure(false);
+    setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _hideAll();
+  }
+
+  void _hideAll() {
+    if (!mounted || _revealed.isEmpty) return;
+    setState(_revealed.clear);
+    _setSecure(false);
+  }
+
+  void _setSecure(bool on) {
+    final want = on && _vault.security.protectRevealedPasswords;
+    if (want == _secure) return;
+    _secure = want;
+    unawaited(VaultPlatform.requestSecure(want));
+  }
+
+  VaultFillStrings get _strings => VaultFillTheme.stringsOf(context);
+
+  VaultPalette get _palette => VaultFillTheme.paletteOf(
+    context,
+    palette: widget.palette,
+    themeMode: widget.themeMode,
+  );
 
   Future<void> _try(Future<void> Function() action) async {
     try {
       await action();
-    } catch (_) {
-      _say('Something went wrong. Please try again.');
+    } on Object {
+      if (mounted) _say(_strings.somethingWentWrong);
     }
   }
 
@@ -134,73 +205,92 @@ class _VaultManagerSheetState extends State<VaultManagerSheet>
   Future<void> _toggleReveal(VaultCredential item) => _try(() async {
     if (_revealed.containsKey(item.id)) {
       setState(() => _revealed.remove(item.id));
+      if (_revealed.isEmpty) _setSecure(false);
       return;
     }
-    final full = await _vault.reveal(item);
-    if (!mounted) return;
-    if (full != null) {
-      setState(() => _revealed[item.id] = full.password);
-    } else if (_vault.lastAuthResult == VaultAuthResult.unavailable) {
-      _say('Screen lock or biometrics are not set up on this device.');
-    } else {
-      _say('The password could not be shown.');
+    final strings = _strings;
+    final vault = _vault;
+    final full = await vault.reveal(item, reason: strings.authenticationReason);
+    if (!mounted || !identical(vault, _vault)) return;
+    if (full == null) {
+      _say(
+        vault.lastAuthResult == VaultAuthResult.unavailable
+            ? strings.authenticationUnavailable
+            : strings.passwordNotShown,
+      );
+      return;
     }
+    if (vault.security.protectRevealedPasswords &&
+        await VaultPlatform.isCaptured()) {
+      if (mounted) _say(strings.passwordNotShown);
+      return;
+    }
+    if (!mounted) return;
+    _setSecure(true);
+    setState(() => _revealed[item.id] = full.password);
   });
 
   Future<void> _copy(VaultCredential item) => _try(() async {
-    await Clipboard.setData(ClipboardData(text: item.username));
-    _say('Copied ${item.username}');
+    final strings = _strings;
+    await VaultPlatform.copySensitive(item.username);
+    _say(strings.copied(item.username));
   });
 
   Future<void> _delete(VaultCredential item) => _try(() async {
+    final strings = _strings;
     await _vault.delete(item);
     _revealed.remove(item.id);
     _confirmingDelete = null;
-    _say('Deleted ${item.username}');
+    _say(strings.deleted(item.username));
   });
 
   @override
-  Widget build(BuildContext context) => Theme(
-    data: _palette.toThemeData(),
-    child: Material(
-      color: _palette.surface,
-      child: ListenableBuilder(
-        listenable: _vault,
-        builder: (context, _) => _buildContent(),
+  Widget build(BuildContext context) {
+    final palette = _palette;
+    return Theme(
+      data: palette.toThemeData(),
+      child: Material(
+        color: palette.surface,
+        child: _buildContent(palette, _strings),
       ),
-    ),
-  );
+    );
+  }
 
-  Widget _buildContent() {
+  Widget _buildContent(VaultPalette palette, VaultFillStrings strings) {
+    final vault = _vault;
     final domain = widget.domain;
     final site = domain == null
         ? null
         : VaultCredential.normalizeDomain(domain);
-    final items = site == null ? _vault.credentials : _vault.search(site);
+    final items = !vault.isLoaded
+        ? const <VaultCredential>[]
+        : site == null
+        ? vault.credentials
+        : vault.search(site);
     final blocked = [
-      for (final item in _vault.blockedDomains)
+      for (final item in vault.blockedDomains)
         if (site == null || item == site) item,
     ]..sort();
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 8, 8),
           child: Row(
             children: [
               Expanded(
                 child: Text(
-                  'Saved passwords',
+                  strings.savedPasswords,
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w600,
-                    color: _palette.onSurface,
+                    color: palette.onSurface,
                   ),
                 ),
               ),
               if (Navigator.canPop(context))
                 IconButton(
-                  tooltip: 'Close',
+                  tooltip: strings.close,
                   onPressed: () => Navigator.maybePop(context),
                   icon: const Icon(Icons.close),
                 ),
@@ -215,30 +305,33 @@ class _VaultManagerSheetState extends State<VaultManagerSheet>
                 Padding(
                   padding: const EdgeInsets.all(32),
                   child: Text(
-                    _vault.isLoaded ? 'No saved passwords yet' : 'Loading...',
+                    vault.isLoaded ? strings.noSavedPasswords : strings.loading,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: _palette.muted),
+                    style: TextStyle(color: palette.muted),
                   ),
                 ),
-              for (final item in items) _buildItem(item),
+              for (final item in items) _buildItem(item, palette, strings),
               if (blocked.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
                   child: Text(
-                    'Never saved',
+                    strings.neverSaved,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      color: _palette.muted,
+                      color: palette.muted,
                     ),
                   ),
                 ),
               for (final item in blocked)
                 ListTile(
-                  contentPadding: const EdgeInsets.only(left: 20, right: 8),
+                  contentPadding: const EdgeInsetsDirectional.only(
+                    start: 20,
+                    end: 8,
+                  ),
                   title: Text(item),
                   trailing: IconButton(
-                    tooltip: 'Allow saving for $item',
-                    onPressed: () => _try(() => _vault.unblock(item)),
+                    tooltip: strings.allowSaving(item),
+                    onPressed: () => _try(() => vault.unblock(item)),
                     icon: const Icon(Icons.close, size: 20),
                   ),
                 ),
@@ -250,13 +343,13 @@ class _VaultManagerSheetState extends State<VaultManagerSheet>
             liveRegion: true,
             child: Container(
               width: double.infinity,
-              color: _palette.highlight,
+              color: palette.highlight,
               padding: const EdgeInsets.all(14),
               child: SafeArea(
                 top: false,
                 child: Text(
                   message,
-                  style: TextStyle(color: _palette.onSurface),
+                  style: TextStyle(color: palette.onSurface),
                 ),
               ),
             ),
@@ -265,17 +358,22 @@ class _VaultManagerSheetState extends State<VaultManagerSheet>
     );
   }
 
-  Widget _buildItem(VaultCredential item) {
+  Widget _buildItem(
+    VaultCredential item,
+    VaultPalette palette,
+    VaultFillStrings strings,
+  ) {
     final password = _revealed[item.id];
     final confirming = _confirmingDelete == item.id;
+    final passwordStyle = TextStyle(fontSize: 13, color: palette.muted);
     return Padding(
       key: ValueKey('vault-manager-${item.id}'),
-      padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 8, 8),
       child: Column(
         children: [
           Row(
             children: [
-              VaultGlobeIcon(palette: _palette),
+              VaultGlobeIcon(palette: palette),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -286,7 +384,7 @@ class _VaultManagerSheetState extends State<VaultManagerSheet>
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: _palette.onSurface,
+                        color: palette.onSurface,
                       ),
                     ),
                     Text(
@@ -294,22 +392,28 @@ class _VaultManagerSheetState extends State<VaultManagerSheet>
                           ? item.domain
                           : '${item.displayName} · ${item.domain}',
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: _palette.muted),
+                      style: TextStyle(fontSize: 12, color: palette.muted),
                     ),
-                    Text(
-                      password ?? kVaultPasswordMask,
-                      style: TextStyle(fontSize: 13, color: _palette.muted),
-                    ),
+                    if (password == null)
+                      Semantics(
+                        label: strings.passwordHidden,
+                        excludeSemantics: true,
+                        child: Text(kVaultPasswordMask, style: passwordStyle),
+                      )
+                    else
+                      Text(password, style: passwordStyle),
                   ],
                 ),
               ),
               IconButton(
-                tooltip: 'Copy ${item.username}',
+                tooltip: strings.copyUsername(item.username),
                 onPressed: () => _copy(item),
                 icon: const Icon(Icons.copy, size: 20),
               ),
               IconButton(
-                tooltip: password == null ? 'Show password' : 'Hide password',
+                tooltip: password == null
+                    ? strings.showPassword
+                    : strings.hidePassword,
                 onPressed: () => _toggleReveal(item),
                 icon: Icon(
                   password == null ? Icons.visibility : Icons.visibility_off,
@@ -317,7 +421,7 @@ class _VaultManagerSheetState extends State<VaultManagerSheet>
                 ),
               ),
               IconButton(
-                tooltip: 'Delete ${item.username}',
+                tooltip: strings.deleteLogin(item.username),
                 onPressed: () => setState(() => _confirmingDelete = item.id),
                 icon: const Icon(Icons.delete_outline, size: 20),
               ),
@@ -329,17 +433,17 @@ class _VaultManagerSheetState extends State<VaultManagerSheet>
               children: [
                 Expanded(
                   child: Text(
-                    'Delete this password?',
-                    style: TextStyle(color: _palette.onSurface),
+                    strings.deleteConfirmation,
+                    style: TextStyle(color: palette.onSurface),
                   ),
                 ),
                 TextButton(
                   onPressed: () => setState(() => _confirmingDelete = null),
-                  child: const Text('Cancel'),
+                  child: Text(strings.cancel),
                 ),
                 TextButton(
                   onPressed: () => _delete(item),
-                  child: const Text('Delete'),
+                  child: Text(strings.delete),
                 ),
               ],
             ),
